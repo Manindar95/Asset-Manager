@@ -1,0 +1,6 @@
+{
+  "name": "ArthaLedger",
+  "description": "Live multi-asset portfolio manager for gold, silver, crypto, and Indian stocks with real-time P&L tracking and buy-opportunity intelligence.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
