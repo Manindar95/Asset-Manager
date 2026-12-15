@@ -8,10 +8,10 @@ import {
   Search,
   Trash2,
 } from 'lucide-react';
-import type { AssetCategory, AssetHolding, CurrencyCode } from '../types';
+import type { AssetHolding, CurrencyCode } from '../types';
 import {
-  CATEGORY_LABELS,
   convertCurrency,
+  formatCategoryLabel,
   formatMoney,
   formatSignedPct,
   type PortfolioSummary,
@@ -28,17 +28,8 @@ interface HoldingsViewProps {
   onDeleteHolding: (holdingId: string) => Promise<void>;
 }
 
-type CategoryFilter = 'all' | AssetCategory;
+type CategoryFilter = string;
 type SortKey = 'value' | 'pnlPct' | 'pnlAmount' | 'dayChange' | 'name';
-
-const CATEGORY_TABS: { key: CategoryFilter; label: string }[] = [
-  { key: 'all', label: 'All' },
-  { key: 'gold', label: 'Gold' },
-  { key: 'silver', label: 'Silver' },
-  { key: 'crypto', label: 'Crypto' },
-  { key: 'indian_stock', label: 'Indian Stocks' },
-  { key: 'global_stock', label: 'Global' },
-];
 
 export function HoldingsView({
   summary,
@@ -56,10 +47,26 @@ export function HoldingsView({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
+  const categoryTabs = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const r of summary.rows) {
+      const label = formatCategoryLabel(r.holding.category);
+      const key = label.toLowerCase();
+      if (!map.has(key)) map.set(key, label);
+    }
+    return [
+      { key: 'all', label: 'All' },
+      ...Array.from(map.entries())
+        .sort((a, b) => a[1].localeCompare(b[1]))
+        .map(([key, label]) => ({ key, label })),
+    ];
+  }, [summary.rows]);
+
   const availableSubCategories = useMemo(() => {
     const set = new Set<string>();
     for (const r of summary.rows) {
-      if (categoryFilter !== 'all' && r.holding.category !== categoryFilter) continue;
+      const catKey = formatCategoryLabel(r.holding.category).toLowerCase();
+      if (categoryFilter !== 'all' && catKey !== categoryFilter) continue;
       if (r.holding.subCategory) set.add(r.holding.subCategory);
     }
     return Array.from(set).sort();
@@ -68,7 +75,8 @@ export function HoldingsView({
   const availablePlatforms = useMemo(() => {
     const set = new Set<string>();
     for (const r of summary.rows) {
-      if (categoryFilter !== 'all' && r.holding.category !== categoryFilter) continue;
+      const catKey = formatCategoryLabel(r.holding.category).toLowerCase();
+      if (categoryFilter !== 'all' && catKey !== categoryFilter) continue;
       if (r.holding.platform) set.add(r.holding.platform);
     }
     return Array.from(set).sort();
@@ -78,7 +86,8 @@ export function HoldingsView({
     const q = search.trim().toLowerCase();
     return summary.rows
       .filter((row) => {
-        if (categoryFilter !== 'all' && row.holding.category !== categoryFilter) {
+        const catKey = formatCategoryLabel(row.holding.category).toLowerCase();
+        if (categoryFilter !== 'all' && catKey !== categoryFilter) {
           return false;
         }
         if (
@@ -143,7 +152,7 @@ export function HoldingsView({
         [
           `"${r.holding.symbol}"`,
           `"${r.holding.name.replace(/"/g, '""')}"`,
-          `"${CATEGORY_LABELS[r.holding.category]}"`,
+          `"${formatCategoryLabel(r.holding.category).replace(/"/g, '""')}"`,
           `"${(r.holding.subCategory ?? '').replace(/"/g, '""')}"`,
           `"${(r.holding.platform ?? '').replace(/"/g, '""')}"`,
           r.holding.quantity,
@@ -186,7 +195,7 @@ export function HoldingsView({
       <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
-            {CATEGORY_TABS.map((tab) => (
+            {categoryTabs.map((tab) => (
               <button
                 key={tab.key}
                 type="button"
@@ -346,7 +355,8 @@ export function HoldingsView({
 
                       <td className="py-3.5 px-4 align-top whitespace-nowrap">
                         <div className="text-xs font-medium text-slate-800">
-                          {row.holding.subCategory || CATEGORY_LABELS[row.holding.category]}
+                          {row.holding.subCategory ||
+                            formatCategoryLabel(row.holding.category)}
                         </div>
                         <div className="text-xs text-slate-500 mt-0.5">
                           {row.holding.platform || '—'}

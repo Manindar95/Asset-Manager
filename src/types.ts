@@ -5,6 +5,8 @@ export type AssetCategory =
   | 'indian_stock'
   | 'global_stock';
 
+export type MarketType = AssetCategory | 'custom';
+
 export type CurrencyCode = 'INR' | 'USD';
 
 export type AssetUnit = 'gram' | 'oz' | 'kg' | 'coin' | 'share';
@@ -22,12 +24,52 @@ export interface UserProfile {
   updatedAt?: unknown;
 }
 
+export interface CategoryItem {
+  id: string;
+  ownerId: string;
+  name: string;
+  marketType: MarketType;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface SubCategoryItem {
+  id: string;
+  ownerId: string;
+  name: string;
+  categoryId?: string;
+  categoryName?: string;
+  purityPct?: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface PlatformItem {
+  id: string;
+  ownerId: string;
+  name: string;
+  categoryId?: string;
+  categoryName?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface TagItem {
+  id: string;
+  ownerId: string;
+  name: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export interface AssetHolding {
   id: string;
   ownerId: string;
   symbol: string;
   name: string;
-  category: AssetCategory;
+  category: string;
+  marketType?: MarketType;
+  purityPct?: number;
   quantity: number;
   unit: AssetUnit;
   buyPrice: number;

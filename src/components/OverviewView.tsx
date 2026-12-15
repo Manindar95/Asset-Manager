@@ -22,6 +22,7 @@ import type {
 } from '../types';
 import {
   CATEGORY_LABELS,
+  formatCategoryLabel,
   formatMoney,
   formatSignedPct,
   type PortfolioSummary,
@@ -511,7 +512,8 @@ export function OverviewView({
                           {row.holding.name}
                         </div>
                         <div className="text-xs text-slate-500 font-mono">
-                          {row.holding.subCategory || CATEGORY_LABELS[row.holding.category]}
+                          {row.holding.subCategory ||
+                            formatCategoryLabel(row.holding.category)}
                           {row.holding.platform ? ` · ${row.holding.platform}` : ''}
                         </div>
                       </td>

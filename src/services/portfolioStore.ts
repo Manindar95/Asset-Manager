@@ -69,7 +69,9 @@ export function sanitizeTags(tags?: string[]): string[] {
 export function validateHoldingInput(input: {
   symbol: string;
   name: string;
-  category: AssetCategory;
+  category: string;
+  marketType?: string;
+  purityPct?: number;
   quantity: number;
   unit: AssetUnit;
   buyPrice: number;
@@ -89,8 +91,9 @@ export function validateHoldingInput(input: {
   if (!name || name.length > 100) {
     return 'Asset name must be between 1 and 100 characters.';
   }
-  if (!VALID_CATEGORIES.includes(input.category)) {
-    return 'Invalid asset category.';
+  const cat = input.category.trim();
+  if (!cat || cat.length > 60) {
+    return 'Select a valid category.';
   }
   if (!Number.isFinite(input.quantity) || input.quantity <= 0 || input.quantity > 1_000_000_000) {
     return 'Quantity must be a positive number.';
@@ -244,7 +247,9 @@ export async function createHolding(
   input: {
     symbol: string;
     name: string;
-    category: AssetCategory;
+    category: string;
+    marketType?: string;
+    purityPct?: number;
     quantity: number;
     unit: AssetUnit;
     buyPrice: number;
@@ -268,7 +273,7 @@ export async function createHolding(
     ownerId: uid,
     symbol: input.symbol.trim().toUpperCase().slice(0, 32),
     name: input.name.trim().slice(0, 100),
-    category: input.category,
+    category: input.category.trim().slice(0, 60),
     quantity: Number(input.quantity),
     unit: input.unit,
     buyPrice: Number(input.buyPrice),
@@ -277,6 +282,22 @@ export async function createHolding(
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
+
+  if (
+    input.marketType &&
+    [...VALID_CATEGORIES, 'custom'].includes(input.marketType)
+  ) {
+    payload.marketType = input.marketType;
+  }
+
+  if (
+    typeof input.purityPct === 'number' &&
+    Number.isFinite(input.purityPct) &&
+    input.purityPct >= 1 &&
+    input.purityPct <= 100
+  ) {
+    payload.purityPct = Number(input.purityPct.toFixed(2));
+  }
 
   const trimmedSub = input.subCategory?.trim().slice(0, 60);
   if (trimmedSub) payload.subCategory = trimmedSub;
@@ -305,6 +326,9 @@ export async function updateHolding(
   uid: string,
   holdingId: string,
   updates: {
+    category?: string;
+    marketType?: string;
+    purityPct?: number;
     quantity: number;
     unit: AssetUnit;
     buyPrice: number;
@@ -342,6 +366,24 @@ export async function updateHolding(
     notes: (updates.notes ?? '').trim().slice(0, 300),
     updatedAt: serverTimestamp(),
   };
+
+  if (updates.category?.trim()) {
+    payload.category = updates.category.trim().slice(0, 60);
+  }
+  if (
+    updates.marketType &&
+    [...VALID_CATEGORIES, 'custom'].includes(updates.marketType)
+  ) {
+    payload.marketType = updates.marketType;
+  }
+  if (
+    typeof updates.purityPct === 'number' &&
+    Number.isFinite(updates.purityPct) &&
+    updates.purityPct >= 1 &&
+    updates.purityPct <= 100
+  ) {
+    payload.purityPct = Number(updates.purityPct.toFixed(2));
+  }
 
   try {
     await updateDoc(ref, payload);

@@ -34,8 +34,12 @@ service cloud.firestore {
       return resource.data;
     }
 
-    function isValidCategory(cat) {
-      return cat in ['gold', 'silver', 'crypto', 'indian_stock', 'global_stock'];
+    function isValidCategoryName(cat) {
+      return cat is string && cat.size() >= 1 && cat.size() <= 60;
+    }
+
+    function isValidMarketType(mt) {
+      return mt in ['gold', 'silver', 'crypto', 'indian_stock', 'global_stock', 'custom'];
     }
 
     function isValidCurrency(curr) {
@@ -74,6 +78,19 @@ service cloud.firestore {
       return !('description' in data) || (data.description is string && data.description.size() <= 300);
     }
 
+    function hasValidOptionalMarketType(data) {
+      return !('marketType' in data) || (data.marketType is string && isValidMarketType(data.marketType));
+    }
+
+    function hasValidOptionalPurityPct(data) {
+      return !('purityPct' in data) || ((data.purityPct is int || data.purityPct is float) && data.purityPct >= 1 && data.purityPct <= 100);
+    }
+
+    function hasValidOptionalCategoryRef(data) {
+      return (!('categoryId' in data) || (data.categoryId is string && data.categoryId.size() <= 128)) &&
+        (!('categoryName' in data) || (data.categoryName is string && data.categoryName.size() <= 60));
+    }
+
     function hasValidOptionalTags(data) {
       return !('tags' in data) || (
         data.tags is list &&
@@ -102,13 +119,57 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidCategoryItem(data, userId) {
+      return data.keys().hasAll(['ownerId', 'name', 'marketType', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'name', 'marketType', 'createdAt', 'updatedAt']) &&
+        data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId == userId &&
+        isValidId(data.ownerId) &&
+        isValidCategoryName(data.name) &&
+        data.marketType is string && isValidMarketType(data.marketType) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSubCategoryItem(data, userId) {
+      return data.keys().hasAll(['ownerId', 'name', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'name', 'categoryId', 'categoryName', 'purityPct', 'createdAt', 'updatedAt']) &&
+        data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId == userId &&
+        isValidId(data.ownerId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+        hasValidOptionalCategoryRef(data) &&
+        hasValidOptionalPurityPct(data) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPlatformItem(data, userId) {
+      return data.keys().hasAll(['ownerId', 'name', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'name', 'categoryId', 'categoryName', 'createdAt', 'updatedAt']) &&
+        data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId == userId &&
+        isValidId(data.ownerId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        hasValidOptionalCategoryRef(data) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTagItem(data, userId) {
+      return data.keys().hasAll(['ownerId', 'name', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'name', 'createdAt', 'updatedAt']) &&
+        data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId == userId &&
+        isValidId(data.ownerId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 24 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidAssetHolding(data, userId) {
       return data.keys().hasAll([
           'ownerId', 'symbol', 'name', 'category', 'quantity',
           'unit', 'buyPrice', 'buyCurrency', 'purchaseDate', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'ownerId', 'symbol', 'name', 'category', 'quantity',
+          'ownerId', 'symbol', 'name', 'category', 'marketType', 'purityPct', 'quantity',
           'unit', 'buyPrice', 'buyCurrency', 'purchaseDate',
           'subCategory', 'platform', 'description', 'tags',
           'notes', 'createdAt', 'updatedAt'
@@ -117,7 +178,9 @@ service cloud.firestore {
         isValidId(data.ownerId) &&
         isValidSymbol(data.symbol) &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
-        data.category is string && isValidCategory(data.category) &&
+        isValidCategoryName(data.category) &&
+        hasValidOptionalMarketType(data) &&
+        hasValidOptionalPurityPct(data) &&
         (data.quantity is int || data.quantity is float) && data.quantity > 0 && data.quantity <= 1000000000 &&
         data.unit is string && isValidUnit(data.unit) &&
         (data.buyPrice is int || data.buyPrice is float) && data.buyPrice > 0 && data.buyPrice <= 10000000000 &&
@@ -145,7 +208,7 @@ service cloud.firestore {
         isValidId(data.ownerId) &&
         isValidSymbol(data.symbol) &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
-        data.category is string && isValidCategory(data.category) &&
+        isValidCategoryName(data.category) &&
         (data.targetBuyPrice is int || data.targetBuyPrice is float) && data.targetBuyPrice > 0 && data.targetBuyPrice <= 10000000000 &&
         data.targetCurrency is string && isValidCurrency(data.targetCurrency) &&
         hasValidOptionalNotes(data) &&
@@ -182,6 +245,150 @@ service cloud.firestore {
 
       allow delete: if isVerifiedUser() && isOwner(userId) && isValidId(userId) && existing().ownerId == request.auth.uid;
 
+      // Subcollection: Categories
+      match /categories/{itemId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(itemId) && existing().ownerId == request.auth.uid;
+        allow list: if isOwner(userId) && isValidId(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedUser() &&
+          isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(itemId) &&
+          isValidCategoryItem(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          hasValidParentUser(userId);
+
+        allow update: if isVerifiedUser() &&
+          isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(itemId) &&
+          isValidCategoryItem(incoming(), userId) &&
+          existing().ownerId == request.auth.uid &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          hasValidParentUser(userId) &&
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'marketType', 'updatedAt'])
+          );
+
+        allow delete: if isVerifiedUser() &&
+          isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(itemId) &&
+          existing().ownerId == request.auth.uid &&
+          hasValidParentUser(userId);
+      }
+
+      // Subcollection: Sub-Categories
+      match /subCategories/{itemId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(itemId) && existing().ownerId == request.auth.uid;
+        allow list: if isOwner(userId) && isValidId(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedUser() &&
+          isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(itemId) &&
+          isValidSubCategoryItem(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          hasValidParentUser(userId);
+
+        allow update: if isVerifiedUser() &&
+          isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(itemId) &&
+          isValidSubCategoryItem(incoming(), userId) &&
+          existing().ownerId == request.auth.uid &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          hasValidParentUser(userId) &&
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'categoryId', 'categoryName', 'purityPct', 'updatedAt'])
+          );
+
+        allow delete: if isVerifiedUser() &&
+          isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(itemId) &&
+          existing().ownerId == request.auth.uid &&
+          hasValidParentUser(userId);
+      }
+
+      // Subcollection: Platforms (Brokerage / App / Maintained At)
+      match /platforms/{itemId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(itemId) && existing().ownerId == request.auth.uid;
+        allow list: if isOwner(userId) && isValidId(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedUser() &&
+          isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(itemId) &&
+          isValidPlatformItem(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          hasValidParentUser(userId);
+
+        allow update: if isVerifiedUser() &&
+          isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(itemId) &&
+          isValidPlatformItem(incoming(), userId) &&
+          existing().ownerId == request.auth.uid &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          hasValidParentUser(userId) &&
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'categoryId', 'categoryName', 'updatedAt'])
+          );
+
+        allow delete: if isVerifiedUser() &&
+          isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(itemId) &&
+          existing().ownerId == request.auth.uid &&
+          hasValidParentUser(userId);
+      }
+
+      // Subcollection: Tags
+      match /tags/{itemId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(itemId) && existing().ownerId == request.auth.uid;
+        allow list: if isOwner(userId) && isValidId(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedUser() &&
+          isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(itemId) &&
+          isValidTagItem(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          hasValidParentUser(userId);
+
+        allow update: if isVerifiedUser() &&
+          isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(itemId) &&
+          isValidTagItem(incoming(), userId) &&
+          existing().ownerId == request.auth.uid &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          hasValidParentUser(userId) &&
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt'])
+          );
+
+        allow delete: if isVerifiedUser() &&
+          isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(itemId) &&
+          existing().ownerId == request.auth.uid &&
+          hasValidParentUser(userId);
+      }
+
       // Subcollection: Holdings
       match /holdings/{holdingId} {
         allow get: if isOwner(userId) && isValidId(userId) && isValidId(holdingId) && existing().ownerId == request.auth.uid;
@@ -209,8 +416,9 @@ service cloud.firestore {
           (
             // Action: Edit Position Details
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'quantity', 'unit', 'buyPrice', 'buyCurrency', 'purchaseDate',
-              'subCategory', 'platform', 'description', 'tags', 'notes', 'updatedAt'
+              'category', 'marketType', 'purityPct', 'quantity', 'unit', 'buyPrice',
+              'buyCurrency', 'purchaseDate', 'subCategory', 'platform', 'description',
+              'tags', 'notes', 'updatedAt'
             ])
           );
 

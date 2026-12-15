@@ -9,127 +9,109 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "Firebase Auth UID of the user who owns this profile."
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "displayName": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 80,
-          "description": "User display name shown in the workspace."
+          "maxLength": 80
         },
         "preferredCurrency": {
           "type": "string",
-          "enum": ["INR", "USD"],
-          "description": "Primary portfolio display currency."
+          "enum": ["INR", "USD"]
         },
         "riskProfile": {
           "type": "string",
-          "enum": ["conservative", "balanced", "growth"],
-          "description": "User investment risk tolerance used by the buy radar advisor."
+          "enum": ["conservative", "balanced", "growth"]
         },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp when the profile was created."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp when the profile was last updated."
-        }
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "displayName", "preferredCurrency", "riskProfile", "createdAt", "updatedAt"]
     },
-    "AssetHolding": {
-      "title": "AssetHolding",
-      "description": "A single asset position owned by the user (gold, silver, crypto, Indian stocks, or global stocks).",
+    "CategoryItem": {
+      "title": "CategoryItem",
+      "description": "User-defined asset category stored in Firestore (e.g. Gold, Silver, Crypto, Indian Stocks).",
       "type": "object",
       "properties": {
-        "ownerId": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "marketType": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "Firebase Auth UID of the holding owner."
+          "enum": ["gold", "silver", "crypto", "indian_stock", "global_stock", "custom"]
         },
-        "symbol": {
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "marketType", "createdAt", "updatedAt"]
+    },
+    "SubCategoryItem": {
+      "title": "SubCategoryItem",
+      "description": "User-defined asset by-product variant or stock sector (e.g. 24K Digital Gold, 22K Jewellery, IT, Automobile).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "categoryId": { "type": "string", "maxLength": 128 },
+        "categoryName": { "type": "string", "maxLength": 60 },
+        "purityPct": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "createdAt", "updatedAt"]
+    },
+    "PlatformItem": {
+      "title": "PlatformItem",
+      "description": "User-defined brokerage, digital app, wallet, or vault (e.g. Aura Gold, Zerodha Kite, CoinDCX).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "categoryId": { "type": "string", "maxLength": 128 },
+        "categoryName": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "createdAt", "updatedAt"]
+    },
+    "TagItem": {
+      "title": "TagItem",
+      "description": "User-defined tag for organizing holdings.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "createdAt", "updatedAt"]
+    },
+    "AssetHolding": {
+      "title": "AssetHolding",
+      "description": "A single asset position owned by the user.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "symbol": { "type": "string", "minLength": 1, "maxLength": 32, "pattern": "^[A-Za-z0-9._^=-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "marketType": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 32,
-          "pattern": "^[A-Za-z0-9._^=-]+$",
-          "description": "Canonical market ticker or metal identifier (e.g., GOLD_24K, SILVER_999, BTC-USD, RELIANCE.NS)."
+          "enum": ["gold", "silver", "crypto", "indian_stock", "global_stock", "custom"]
         },
-        "name": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 100,
-          "description": "Human-readable name of the asset."
-        },
-        "category": {
-          "type": "string",
-          "enum": ["gold", "silver", "crypto", "indian_stock", "global_stock"],
-          "description": "Asset class category."
-        },
-        "quantity": {
-          "type": "number",
-          "description": "Positive numeric quantity held."
-        },
-        "unit": {
-          "type": "string",
-          "enum": ["gram", "oz", "kg", "coin", "share"],
-          "description": "Unit of measurement for the asset quantity."
-        },
-        "buyPrice": {
-          "type": "number",
-          "description": "Average purchase price per single unit in buyCurrency."
-        },
-        "buyCurrency": {
-          "type": "string",
-          "enum": ["INR", "USD"],
-          "description": "Currency in which buyPrice was recorded."
-        },
-        "purchaseDate": {
-          "type": "string",
-          "minLength": 10,
-          "maxLength": 20,
-          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
-          "description": "Date of acquisition in YYYY-MM-DD format."
-        },
-        "subCategory": {
-          "type": "string",
-          "maxLength": 60,
-          "description": "Asset by-product variant or stock sector (e.g. 24K Digital Gold, 22K Gold Jewellery, IT & Software, Automobile & EV, Medical & Pharma)."
-        },
-        "platform": {
-          "type": "string",
-          "maxLength": 80,
-          "description": "Brokerage, digital app, wallet, or locker where the asset is purchased and maintained (e.g. Aura Gold, Zerodha Kite, CoinDCX)."
-        },
-        "description": {
-          "type": "string",
-          "maxLength": 300,
-          "description": "Optional detailed description of the asset or investment thesis."
-        },
-        "tags": {
-          "type": "array",
-          "description": "Up to 8 short custom tags for categorizing holdings."
-        },
-        "notes": {
-          "type": "string",
-          "maxLength": 300,
-          "description": "Optional legacy short note about the holding."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp when the holding was created."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp when the holding was last updated."
-        }
+        "purityPct": { "type": "number" },
+        "quantity": { "type": "number" },
+        "unit": { "type": "string", "enum": ["gram", "oz", "kg", "coin", "share"] },
+        "buyPrice": { "type": "number" },
+        "buyCurrency": { "type": "string", "enum": ["INR", "USD"] },
+        "purchaseDate": { "type": "string", "minLength": 10, "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "subCategory": { "type": "string", "maxLength": 60 },
+        "platform": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 300 },
+        "tags": { "type": "array" },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
         "ownerId",
@@ -150,55 +132,15 @@
       "description": "An asset being monitored for an affordable target buy price.",
       "type": "object",
       "properties": {
-        "ownerId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "Firebase Auth UID of the watchlist owner."
-        },
-        "symbol": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 32,
-          "pattern": "^[A-Za-z0-9._^=-]+$",
-          "description": "Canonical market ticker or metal identifier."
-        },
-        "name": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 100,
-          "description": "Human-readable name of the watched asset."
-        },
-        "category": {
-          "type": "string",
-          "enum": ["gold", "silver", "crypto", "indian_stock", "global_stock"],
-          "description": "Asset class category."
-        },
-        "targetBuyPrice": {
-          "type": "number",
-          "description": "Target affordable entry price per unit."
-        },
-        "targetCurrency": {
-          "type": "string",
-          "enum": ["INR", "USD"],
-          "description": "Currency of targetBuyPrice."
-        },
-        "notes": {
-          "type": "string",
-          "maxLength": 300,
-          "description": "Optional rationale for watching this asset."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp when the item was created."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp when the item was last updated."
-        }
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "symbol": { "type": "string", "minLength": 1, "maxLength": 32, "pattern": "^[A-Za-z0-9._^=-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "targetBuyPrice": { "type": "number" },
+        "targetCurrency": { "type": "string", "enum": ["INR", "USD"] },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
         "ownerId",
@@ -216,6 +158,22 @@
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Private user settings document owned strictly by userId."
+    },
+    "/users/{userId}/categories/{itemId}": {
+      "schema": { "$ref": "#/entities/CategoryItem" },
+      "description": "User-defined asset categories."
+    },
+    "/users/{userId}/subCategories/{itemId}": {
+      "schema": { "$ref": "#/entities/SubCategoryItem" },
+      "description": "User-defined sub-categories / product variants / stock sectors."
+    },
+    "/users/{userId}/platforms/{itemId}": {
+      "schema": { "$ref": "#/entities/PlatformItem" },
+      "description": "User-defined brokerages, digital apps, wallets, and lockers."
+    },
+    "/users/{userId}/tags/{itemId}": {
+      "schema": { "$ref": "#/entities/TagItem" },
+      "description": "User-defined custom tags for holdings."
     },
     "/users/{userId}/holdings/{holdingId}": {
       "schema": { "$ref": "#/entities/AssetHolding" },

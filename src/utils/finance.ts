@@ -17,6 +17,13 @@ export const CATEGORY_LABELS: Record<AssetCategory, string> = {
   global_stock: 'Global Stocks',
 };
 
+export function formatCategoryLabel(category: string): string {
+  if (category in CATEGORY_LABELS) {
+    return CATEGORY_LABELS[category as AssetCategory];
+  }
+  return category || 'Uncategorized';
+}
+
 export const CATEGORY_COLORS: Record<AssetCategory, string> = {
   gold: '#B45309',
   silver: '#64748B',
@@ -33,8 +40,9 @@ export const UNIT_LABELS: Record<AssetUnit, string> = {
   share: 'sh',
 };
 
-export function getUnitMultiplier(category: AssetCategory, unit: AssetUnit): number {
-  if (category === 'gold' || category === 'silver') {
+export function getUnitMultiplier(category: string, unit: AssetUnit): number {
+  const lower = category.toLowerCase();
+  if (lower.includes('gold') || lower.includes('silver')) {
     if (unit === 'oz') return TROY_OZ_TO_GRAMS;
     if (unit === 'kg') return 1000;
     return 1; // canonical price is per gram
@@ -97,7 +105,7 @@ export interface PortfolioSummary {
   totalDayChangePct: number;
   rows: ComputedHoldingMetrics[];
   allocationByCategory: Array<{
-    category: AssetCategory;
+    category: string;
     label: string;
     valueDisplay: number;
     investedDisplay: number;
@@ -133,13 +141,22 @@ export function computePortfolioSummary(
       holding.symbol.toUpperCase() === 'GOLD_24K' ||
       holding.symbol.toUpperCase() === 'SILVER_999';
     const unitMult = isSpotBullion
-      ? getUnitMultiplier(holding.category, holding.unit)
+      ? getUnitMultiplier(holding.marketType || holding.category, holding.unit)
       : 1;
-    const purityMult = getPurityMultiplier(
-      holding.category,
-      holding.subCategory,
-      holding.symbol
-    );
+    const inferredCat = (
+      holding.marketType && holding.marketType !== 'custom'
+        ? holding.marketType
+        : holding.category
+    ) as AssetCategory;
+    const purityMult =
+      isSpotBullion &&
+      typeof holding.purityPct === 'number' &&
+      holding.purityPct > 0 &&
+      holding.purityPct <= 100
+        ? holding.purityPct / 100
+        : isSpotBullion
+          ? getPurityMultiplier(inferredCat, holding.subCategory, holding.symbol)
+          : 1;
 
     const investedDisplay = convertCurrency(
       holding.quantity * holding.buyPrice,
@@ -200,8 +217,8 @@ export function computePortfolioSummary(
     .sort((a, b) => b.currentValueDisplay - a.currentValueDisplay);
 
   const catMap = new Map<
-    AssetCategory,
-    { valueDisplay: number; investedDisplay: number }
+    string,
+    { label: string; valueDisplay: number; investedDisplay: number; color: string }
   >();
   const platformMap = new Map<
     string,
@@ -209,10 +226,20 @@ export function computePortfolioSummary(
   >();
 
   for (const r of rows) {
-    const existing = catMap.get(r.holding.category) ?? { valueDisplay: 0, investedDisplay: 0 };
+    const label = formatCategoryLabel(r.holding.category);
+    const key = label.toLowerCase();
+    const existing = catMap.get(key) ?? {
+      label,
+      valueDisplay: 0,
+      investedDisplay: 0,
+      color:
+        r.holding.category in CATEGORY_COLORS
+          ? CATEGORY_COLORS[r.holding.category as AssetCategory]
+          : '#047857',
+    };
     existing.valueDisplay += r.currentValueDisplay;
     existing.investedDisplay += r.investedDisplay;
-    catMap.set(r.holding.category, existing);
+    catMap.set(key, existing);
 
     const platformName = (r.holding.platform ?? '').trim() || 'Unspecified';
     const platAgg = platformMap.get(platformName) ?? {
@@ -229,7 +256,7 @@ export function computePortfolioSummary(
   const allocationByCategory = Array.from(catMap.entries())
     .map(([category, agg]) => ({
       category,
-      label: CATEGORY_LABELS[category],
+      label: agg.label,
       valueDisplay: agg.valueDisplay,
       investedDisplay: agg.investedDisplay,
       pnlPct:
@@ -237,7 +264,7 @@ export function computePortfolioSummary(
           ? ((agg.valueDisplay - agg.investedDisplay) / agg.investedDisplay) * 100
           : 0,
       weightPct: totalCurrentDisplay > 0 ? (agg.valueDisplay / totalCurrentDisplay) * 100 : 0,
-      color: CATEGORY_COLORS[category],
+      color: agg.color,
     }))
     .sort((a, b) => b.valueDisplay - a.valueDisplay);
 

@@ -17,6 +17,7 @@ import type {
 } from '../types';
 import {
   CATEGORY_LABELS,
+  formatCategoryLabel,
   formatMoney,
   formatSignedPct,
   type PortfolioSummary,
@@ -92,7 +93,7 @@ export function BuyRadarView({
           holdingsSummary: summary.rows.slice(0, 15).map((r) => ({
             symbol: r.holding.symbol,
             name: r.holding.name,
-            category: CATEGORY_LABELS[r.holding.category],
+            category: formatCategoryLabel(r.holding.category),
             pnlPct: Number(r.pnlPct.toFixed(2)),
             weightPct: Number(r.weightPct.toFixed(1)),
           })),
