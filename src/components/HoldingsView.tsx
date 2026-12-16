@@ -128,6 +128,12 @@ export function HoldingsView({
     setPlatformFilter('all');
   };
 
+  const sanitizeCsvCell = (raw: unknown): string => {
+    const str = String(raw ?? '').replace(/[\r\n]+/g, ' ');
+    const safe = /^[\t ]*[=+\-@]/.test(str) ? `'${str}` : str;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
+
   const handleExportCsv = () => {
     const headers = [
       'Symbol',
@@ -150,21 +156,21 @@ export function HoldingsView({
       headers.join(','),
       ...filteredRows.map((r) =>
         [
-          `"${r.holding.symbol}"`,
-          `"${r.holding.name.replace(/"/g, '""')}"`,
-          `"${formatCategoryLabel(r.holding.category).replace(/"/g, '""')}"`,
-          `"${(r.holding.subCategory ?? '').replace(/"/g, '""')}"`,
-          `"${(r.holding.platform ?? '').replace(/"/g, '""')}"`,
+          sanitizeCsvCell(r.holding.symbol),
+          sanitizeCsvCell(r.holding.name),
+          sanitizeCsvCell(formatCategoryLabel(r.holding.category)),
+          sanitizeCsvCell(r.holding.subCategory ?? ''),
+          sanitizeCsvCell(r.holding.platform ?? ''),
           r.holding.quantity,
-          r.holding.unit,
+          sanitizeCsvCell(r.holding.unit),
           r.holding.buyPrice,
-          r.holding.buyCurrency,
-          r.holding.purchaseDate,
+          sanitizeCsvCell(r.holding.buyCurrency),
+          sanitizeCsvCell(r.holding.purchaseDate),
           r.currentValueDisplay.toFixed(2),
           r.pnlDisplay.toFixed(2),
           r.pnlPct.toFixed(2),
-          `"${(r.holding.description ?? r.holding.notes ?? '').replace(/"/g, '""')}"`,
-          `"${(r.holding.tags ?? []).join(' ')}"`,
+          sanitizeCsvCell(r.holding.description ?? r.holding.notes ?? ''),
+          sanitizeCsvCell((r.holding.tags ?? []).join(' ')),
         ].join(',')
       ),
     ];
@@ -172,7 +178,7 @@ export function HoldingsView({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `arthaledger-holdings-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = `nidhi-kanakku-holdings-${new Date().toISOString().slice(0, 10)}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

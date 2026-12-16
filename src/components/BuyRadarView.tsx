@@ -25,6 +25,8 @@ import {
 import { Sparkline } from './Sparkline';
 
 interface BuyRadarViewProps {
+  sessionToken: string;
+  onSessionExpired: () => void;
   opportunities: BuyOpportunity[];
   summary: PortfolioSummary;
   currency: CurrencyCode;
@@ -38,7 +40,18 @@ interface BuyRadarViewProps {
 type RadarCategoryFilter = 'all' | 'metals' | AssetCategory;
 type SignalFilter = 'all' | 'actionable';
 
+function isSafeHttpUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 export function BuyRadarView({
+  sessionToken,
+  onSessionExpired,
   opportunities,
   summary,
   currency,
@@ -82,7 +95,10 @@ export function BuyRadarView({
 
       const res = await fetch('/api/advisor/analyze', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${sessionToken}`,
+        },
         body: JSON.stringify({
           currency,
           riskProfile,
@@ -99,6 +115,11 @@ export function BuyRadarView({
           })),
         }),
       });
+
+      if (res.status === 401) {
+        onSessionExpired();
+        return;
+      }
 
       const data = (await res.json()) as AdvisorReport & { error?: string };
       if (!res.ok) {
@@ -264,21 +285,23 @@ export function BuyRadarView({
               </div>
             )}
 
-            {advisorReport.sources.length > 0 && (
+            {advisorReport.sources.some((s) => isSafeHttpUrl(s.uri)) && (
               <div className="border-t border-slate-100 pt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-500">
                 <span className="font-medium text-slate-600">Market Sources:</span>
-                {advisorReport.sources.map((src) => (
-                  <a
-                    key={src.uri}
-                    href={src.uri}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-emerald-700 hover:text-emerald-800 hover:underline max-w-xs truncate"
-                  >
-                    <span className="truncate">{src.title}</span>
-                    <ExternalLink className="w-3 h-3 shrink-0" />
-                  </a>
-                ))}
+                {advisorReport.sources
+                  .filter((src) => isSafeHttpUrl(src.uri))
+                  .map((src) => (
+                    <a
+                      key={src.uri}
+                      href={src.uri}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-emerald-700 hover:text-emerald-800 hover:underline max-w-xs truncate"
+                    >
+                      <span className="truncate">{src.title}</span>
+                      <ExternalLink className="w-3 h-3 shrink-0" />
+                    </a>
+                  ))}
               </div>
             )}
           </div>

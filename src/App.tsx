@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import {
   Bell,
   Building2,
@@ -17,7 +24,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { auth, googleProvider } from './firebase';
+import { auth, googleProvider, isFirebaseConfigured } from './firebase';
 import {
   createCategory,
   createPlatform,
@@ -150,6 +157,17 @@ function DashboardShell() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
 
+  // Server-verified password session (held in JS memory only)
+  const [sessionToken, setSessionToken] = useState<string | null>(null);
+  const [authStatusLoading, setAuthStatusLoading] = useState(true);
+  const [passwordConfigured, setPasswordConfigured] = useState(false);
+  const [passwordMode, setPasswordMode] = useState<'env' | 'claimed' | 'setup'>('setup');
+  const [emailConfigured, setEmailConfigured] = useState(false);
+  const [hasRecoveryEmail, setHasRecoveryEmail] = useState(false);
+  const [maskedEmail, setMaskedEmail] = useState<string | null>(null);
+  const [resetToken, setResetToken] = useState<string | null>(null);
+  const [resetValidationError, setResetValidationError] = useState<string | null>(null);
+
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [returnToAddAsset, setReturnToAddAsset] = useState(false);
@@ -182,8 +200,69 @@ function DashboardShell() {
   const [watchlistModalOpen, setWatchlistModalOpen] = useState(false);
   const [watchlistPrefill, setWatchlistPrefill] = useState<WatchlistPrefill | null>(null);
 
+  // Check server auth status & validate one-time ?reset=<token> URL if present
+  useEffect(() => {
+    let cancelled = false;
+    const params = new URLSearchParams(window.location.search);
+    const urlResetToken = params.get('reset')?.trim() || '';
+    if (urlResetToken) {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+
+    const statusPromise = fetch('/api/auth/status')
+      .then((res) => (res.ok ? res.json() : null))
+      .catch(() => null);
+
+    const resetPromise = urlResetToken
+      ? fetch(`/api/auth/reset/validate?token=${encodeURIComponent(urlResetToken)}`)
+          .then(async (res) => {
+            const data = (await res.json()) as { valid?: boolean; error?: string };
+            return { ok: res.ok && Boolean(data.valid), error: data.error };
+          })
+          .catch(() => ({
+            ok: false,
+            error: 'Unable to verify reset link.',
+          }))
+      : Promise.resolve(null);
+
+    Promise.all([statusPromise, resetPromise])
+      .then(([statusData, resetData]) => {
+        if (cancelled) return;
+        if (statusData) {
+          setPasswordConfigured(Boolean(statusData.configured));
+          setPasswordMode(statusData.mode ?? 'setup');
+          setEmailConfigured(Boolean(statusData.emailConfigured));
+          setHasRecoveryEmail(Boolean(statusData.hasRecoveryEmail));
+          setMaskedEmail(statusData.maskedEmail ?? null);
+        }
+        if (urlResetToken && resetData) {
+          if (resetData.ok) {
+            setResetToken(urlResetToken);
+            setResetValidationError(null);
+            setSessionToken(null);
+          } else {
+            setResetToken(null);
+            setResetValidationError(
+              resetData.error || 'This reset link is invalid, already used, or has expired.'
+            );
+          }
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setAuthStatusLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // Firebase Auth Gate
   useEffect(() => {
+    if (!isFirebaseConfigured || !auth) {
+      setAuthReady(true);
+      return;
+    }
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
       setAuthReady(true);
@@ -212,10 +291,31 @@ function DashboardShell() {
     return unsub;
   }, []);
 
-  // Firestore real-time subscriptions gated on authReady & user.uid
+  // Register verified Firebase email as recovery email if none saved yet
+  useEffect(() => {
+    if (!authReady || !sessionToken || !user?.email || hasRecoveryEmail) return;
+    fetch('/api/auth/recovery-email', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${sessionToken}`,
+      },
+      body: JSON.stringify({ email: user.email }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { maskedEmail?: string } | null) => {
+        if (data?.maskedEmail) {
+          setHasRecoveryEmail(true);
+          setMaskedEmail(data.maskedEmail);
+        }
+      })
+      .catch(() => {});
+  }, [authReady, sessionToken, user?.email, hasRecoveryEmail]);
+
+  // Firestore real-time subscriptions gated on authReady, user.uid & password sessionToken
   const uid = user?.uid ?? null;
   useEffect(() => {
-    if (!authReady || !uid) return;
+    if (!authReady || !uid || !sessionToken) return;
     setFirestoreError(null);
 
     const onErr = (err: Error) => setFirestoreError(err.message);
@@ -235,7 +335,7 @@ function DashboardShell() {
       unsubPlatforms();
       unsubTags();
     };
-  }, [authReady, uid]);
+  }, [authReady, uid, sessionToken]);
 
   // Unique tracked symbols from holdings + watchlist
   const trackedSymbolsKey = useMemo(() => {
@@ -251,22 +351,41 @@ function DashboardShell() {
       .join(',');
   }, [holdings]);
 
+  const handleSessionExpired = useCallback(() => {
+    setSessionToken(null);
+  }, []);
+
   // Fetch live market quotes + buy opportunities
   const fetchLiveMarketData = useCallback(
     async (force = false) => {
+      if (!sessionToken) return;
       setLoadingMarket(true);
       try {
+        const authHeaders = { Authorization: `Bearer ${sessionToken}` };
         const oppUrl = `/api/market/opportunities?held=${encodeURIComponent(
           heldSymbolsKey
         )}${force ? '&force=true' : ''}`;
-        const oppPromise = fetch(oppUrl).then((r) => (r.ok ? r.json() : null));
+        const oppPromise = fetch(oppUrl, { headers: authHeaders }).then((r) => {
+          if (r.status === 401) {
+            setSessionToken(null);
+            return null;
+          }
+          return r.ok ? r.json() : null;
+        });
 
         const quotesPromise = trackedSymbolsKey
           ? fetch(
               `/api/market/quotes?symbols=${encodeURIComponent(trackedSymbolsKey)}${
                 force ? '&force=true' : ''
-              }`
-            ).then((r) => (r.ok ? r.json() : null))
+              }`,
+              { headers: authHeaders }
+            ).then((r) => {
+              if (r.status === 401) {
+                setSessionToken(null);
+                return null;
+              }
+              return r.ok ? r.json() : null;
+            })
           : Promise.resolve(null);
 
         const [oppData, quotesData] = (await Promise.all([
@@ -299,13 +418,13 @@ function DashboardShell() {
         setLoadingMarket(false);
       }
     },
-    [heldSymbolsKey, trackedSymbolsKey]
+    [heldSymbolsKey, trackedSymbolsKey, sessionToken]
   );
 
   useEffect(() => {
-    if (!authReady || !uid) return;
+    if (!authReady || !uid || !sessionToken) return;
     void fetchLiveMarketData(false);
-  }, [authReady, uid, fetchLiveMarketData]);
+  }, [authReady, uid, sessionToken, fetchLiveMarketData]);
 
   // Compute live portfolio metrics
   const summary = useMemo(
@@ -313,7 +432,102 @@ function DashboardShell() {
     [holdings, quotes, currency, usdInr]
   );
 
-  const handleSignIn = async () => {
+  const refreshAuthStatus = useCallback(async () => {
+    try {
+      const res = await fetch('/api/auth/status');
+      if (!res.ok) return;
+      const statusData = (await res.json()) as {
+        configured?: boolean;
+        mode?: 'env' | 'claimed' | 'setup';
+        emailConfigured?: boolean;
+        hasRecoveryEmail?: boolean;
+        maskedEmail?: string | null;
+      };
+      setPasswordConfigured(Boolean(statusData.configured));
+      setPasswordMode(statusData.mode ?? 'setup');
+      setEmailConfigured(Boolean(statusData.emailConfigured));
+      setHasRecoveryEmail(Boolean(statusData.hasRecoveryEmail));
+      setMaskedEmail(statusData.maskedEmail ?? null);
+    } catch {
+      // Ignore transient status refresh error
+    }
+  }, []);
+
+  const handleSetupPassword = async (password: string, email?: string) => {
+    setAuthError(null);
+    const res = await fetch('/api/auth/setup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password, ...(email ? { email } : {}) }),
+    });
+    const data = (await res.json()) as { token?: string; error?: string };
+    if (!res.ok || !data.token) {
+      throw new Error(data.error || 'Unable to set password.');
+    }
+    setPasswordConfigured(true);
+    setSessionToken(data.token);
+    void refreshAuthStatus();
+  };
+
+  const handleConfirmResetPassword = async (token: string, password: string) => {
+    setAuthError(null);
+    const res = await fetch('/api/auth/reset/confirm', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token, password }),
+    });
+    const data = (await res.json()) as { token?: string; error?: string };
+    if (!res.ok || !data.token) {
+      throw new Error(data.error || 'Unable to reset password.');
+    }
+    setResetToken(null);
+    setResetValidationError(null);
+    setPasswordConfigured(true);
+    window.history.replaceState({}, '', window.location.pathname);
+    setSessionToken(data.token);
+    void refreshAuthStatus();
+  };
+
+  const handleRequestPasswordReset = async (): Promise<{ maskedEmail: string }> => {
+    setAuthError(null);
+    const res = await fetch('/api/auth/forgot-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    const data = (await res.json()) as { maskedEmail?: string; error?: string };
+    if (!res.ok || !data.maskedEmail) {
+      throw new Error(data.error || 'Unable to send reset link.');
+    }
+    return { maskedEmail: data.maskedEmail };
+  };
+
+  const handleClearResetToken = useCallback(() => {
+    setResetToken(null);
+    setResetValidationError(null);
+    if (window.location.search.includes('reset=')) {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }, []);
+
+  const handleLoginPassword = async (password: string) => {
+    setAuthError(null);
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password }),
+    });
+    const data = (await res.json()) as { token?: string; error?: string };
+    if (!res.ok || !data.token) {
+      throw new Error(data.error || 'Incorrect password.');
+    }
+    setSessionToken(data.token);
+  };
+
+  const handleGoogleSignIn = async () => {
+    if (!isFirebaseConfigured || !auth) {
+      setAuthError('Firebase is not configured.');
+      return;
+    }
     setSigningIn(true);
     setAuthError(null);
     try {
@@ -329,8 +543,53 @@ function DashboardShell() {
     }
   };
 
+  const handleEmailPasswordSignIn = async (
+    email: string,
+    password: string,
+    createAccount: boolean
+  ) => {
+    if (!isFirebaseConfigured || !auth) {
+      setAuthError('Firebase is not configured.');
+      return;
+    }
+    setSigningIn(true);
+    setAuthError(null);
+    try {
+      if (createAccount) {
+        await createUserWithEmailAndPassword(auth, email, password);
+      } else {
+        await signInWithEmailAndPassword(auth, email, password);
+      }
+    } catch (err) {
+      const code = (err as { code?: string })?.code ?? '';
+      if (code === 'auth/operation-not-allowed') {
+        setAuthError(
+          'Email/Password sign-in is not enabled in Firebase Console (Authentication → Sign-in method). Enable it or use Google Sign-In.'
+        );
+      } else {
+        setAuthError(err instanceof Error ? err.message : 'Unable to sign in.');
+      }
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
   const handleSignOut = async () => {
-    await signOut(auth);
+    const token = sessionToken;
+    setSessionToken(null);
+    if (token) {
+      fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => {});
+    }
+  };
+
+  const handleSwitchFirebaseAccount = async () => {
+    await handleSignOut();
+    if (auth) {
+      await signOut(auth);
+    }
   };
 
   const handleCurrencyChange = async (next: CurrencyCode) => {
@@ -487,18 +746,35 @@ function DashboardShell() {
       <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center">
         <div className="flex items-center gap-2.5 text-sm text-slate-600">
           <Loader2 className="w-4 h-4 animate-spin text-emerald-700" />
-          Loading ArthaLedger...
+          Loading Nidhi Kanakku...
         </div>
       </div>
     );
   }
 
-  if (!user) {
+  if (!sessionToken || !user) {
     return (
       <AuthGate
+        authStatusLoading={authStatusLoading}
+        passwordConfigured={passwordConfigured}
+        passwordMode={passwordMode}
+        emailConfigured={emailConfigured}
+        hasRecoveryEmail={hasRecoveryEmail}
+        maskedEmail={maskedEmail}
+        resetToken={resetToken}
+        resetValidationError={resetValidationError}
+        sessionToken={sessionToken}
+        hasFirebaseUser={Boolean(user)}
+        firebaseConfigured={isFirebaseConfigured}
         signingIn={signingIn}
         authError={authError}
-        onSignIn={handleSignIn}
+        onSetupPassword={handleSetupPassword}
+        onConfirmResetPassword={handleConfirmResetPassword}
+        onLoginPassword={handleLoginPassword}
+        onRequestPasswordReset={handleRequestPasswordReset}
+        onClearResetToken={handleClearResetToken}
+        onGoogleSignIn={handleGoogleSignIn}
+        onEmailPasswordSignIn={handleEmailPasswordSignIn}
       />
     );
   }
@@ -566,7 +842,7 @@ function DashboardShell() {
       <aside className="hidden lg:flex lg:flex-col w-64 bg-white border-r border-slate-200 shrink-0 sticky top-0 h-screen">
         <div className="px-6 py-5 border-b border-slate-200">
           <span className="text-lg font-bold tracking-tight text-slate-900 font-display whitespace-nowrap">
-            ArthaLedger
+            Nidhi Kanakku
           </span>
         </div>
 
@@ -596,12 +872,19 @@ function DashboardShell() {
               type="button"
               onClick={handleSignOut}
               className="p-2 text-slate-400 hover:text-slate-800 rounded-lg transition-colors shrink-0"
-              aria-label="Sign out"
-              title="Sign out"
+              aria-label="Lock / Log out"
+              title="Lock / Log out"
             >
               <LogOut className="w-4 h-4" />
             </button>
           </div>
+          <button
+            type="button"
+            onClick={handleSwitchFirebaseAccount}
+            className="mt-2 text-[11px] text-slate-400 hover:text-slate-700"
+          >
+            Switch Google account
+          </button>
         </div>
       </aside>
 
@@ -615,7 +898,7 @@ function DashboardShell() {
           <aside className="relative w-64 max-w-[80vw] bg-white h-full flex flex-col border-r border-slate-200 z-10">
             <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
               <span className="text-base font-bold text-slate-900 font-display">
-                ArthaLedger
+                Nidhi Kanakku
               </span>
               <button
                 type="button"
@@ -800,6 +1083,8 @@ function DashboardShell() {
 
           {activeTab === 'add_asset' && (
             <AddAssetView
+              sessionToken={sessionToken}
+              onSessionExpired={handleSessionExpired}
               editingHolding={editingHolding}
               draft={assetDraft}
               onDraftChange={setAssetDraft}
@@ -835,6 +1120,8 @@ function DashboardShell() {
 
           {activeTab === 'radar' && (
             <BuyRadarView
+              sessionToken={sessionToken}
+              onSessionExpired={handleSessionExpired}
               opportunities={opportunities}
               summary={summary}
               currency={currency}

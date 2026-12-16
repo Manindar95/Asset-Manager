@@ -91,11 +91,22 @@ service cloud.firestore {
         (!('categoryName' in data) || (data.categoryName is string && data.categoryName.size() <= 60));
     }
 
+    function isValidTagAt(tags, idx) {
+      return tags.size() <= idx || (tags[idx] is string && tags[idx].size() >= 1 && tags[idx].size() <= 24);
+    }
+
     function hasValidOptionalTags(data) {
       return !('tags' in data) || (
         data.tags is list &&
         data.tags.size() <= 8 &&
-        (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() >= 1 && data.tags[0].size() <= 24))
+        isValidTagAt(data.tags, 0) &&
+        isValidTagAt(data.tags, 1) &&
+        isValidTagAt(data.tags, 2) &&
+        isValidTagAt(data.tags, 3) &&
+        isValidTagAt(data.tags, 4) &&
+        isValidTagAt(data.tags, 5) &&
+        isValidTagAt(data.tags, 6) &&
+        isValidTagAt(data.tags, 7)
       );
     }
 

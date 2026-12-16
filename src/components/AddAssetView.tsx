@@ -77,6 +77,8 @@ export interface SaveEditHoldingInput {
 }
 
 interface AddAssetViewProps {
+  sessionToken: string;
+  onSessionExpired: () => void;
   editingHolding: AssetHolding | null;
   draft: AddAssetDraft;
   onDraftChange: (updater: (prev: AddAssetDraft) => AddAssetDraft) => void;
@@ -117,6 +119,8 @@ function slugifySymbol(name: string): string {
 }
 
 export function AddAssetView({
+  sessionToken,
+  onSessionExpired,
   editingHolding,
   draft,
   onDraftChange,
@@ -215,14 +219,22 @@ export function AddAssetView({
   // Fetch live preview quote whenever symbol changes (skip for custom market type without a live symbol)
   useEffect(() => {
     const sym = draft.symbol.trim().toUpperCase();
-    if (!sym || activeMarketType === 'custom') {
+    if (!sym || activeMarketType === 'custom' || !sessionToken) {
       setLivePreview(null);
       return;
     }
     let cancelled = false;
     setLoadingPreview(true);
-    fetch(`/api/market/quotes?symbols=${encodeURIComponent(sym)}`)
-      .then((res) => (res.ok ? res.json() : null))
+    fetch(`/api/market/quotes?symbols=${encodeURIComponent(sym)}`, {
+      headers: { Authorization: `Bearer ${sessionToken}` },
+    })
+      .then((res) => {
+        if (res.status === 401) {
+          onSessionExpired();
+          return null;
+        }
+        return res.ok ? res.json() : null;
+      })
       .then((data: { quotes?: Record<string, LiveQuote> } | null) => {
         if (cancelled) return;
         setLivePreview(data?.quotes?.[sym] ?? null);
@@ -236,11 +248,11 @@ export function AddAssetView({
     return () => {
       cancelled = true;
     };
-  }, [draft.symbol, activeMarketType]);
+  }, [draft.symbol, activeMarketType, sessionToken, onSessionExpired]);
 
   // Debounced live symbol search
   useEffect(() => {
-    if (editingHolding) return;
+    if (editingHolding || !sessionToken) return;
     const trimmed = searchQuery.trim();
     if (trimmed.length < 2) {
       setSearchResults([]);
@@ -248,8 +260,16 @@ export function AddAssetView({
     }
     const timer = setTimeout(() => {
       setSearching(true);
-      fetch(`/api/market/search?q=${encodeURIComponent(trimmed)}`)
-        .then((res) => (res.ok ? res.json() : { results: [] }))
+      fetch(`/api/market/search?q=${encodeURIComponent(trimmed)}`, {
+        headers: { Authorization: `Bearer ${sessionToken}` },
+      })
+        .then((res) => {
+          if (res.status === 401) {
+            onSessionExpired();
+            return { results: [] };
+          }
+          return res.ok ? res.json() : { results: [] };
+        })
         .then((data: { results?: MarketSearchResult[] }) => {
           setSearchResults(data.results ?? []);
         })
@@ -257,7 +277,7 @@ export function AddAssetView({
         .finally(() => setSearching(false));
     }, 280);
     return () => clearTimeout(timer);
-  }, [searchQuery, editingHolding]);
+  }, [searchQuery, editingHolding, sessionToken, onSessionExpired]);
 
   const isSpotMetal =
     draft.symbol.toUpperCase() === 'GOLD_24K' ||

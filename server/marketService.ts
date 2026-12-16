@@ -209,7 +209,7 @@ export function isValidTickerSymbol(symbol: string): boolean {
 }
 
 const YAHOO_HEADERS = {
-  'User-Agent': 'Mozilla/5.0 (compatible; ArthaLedger/1.0)',
+  'User-Agent': 'Mozilla/5.0 (compatible; NidhiKanakku/1.0)',
   Accept: 'application/json',
 };
 

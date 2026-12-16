@@ -10,6 +10,20 @@ import {
   searchMarketAssets,
 } from './server/marketService.ts';
 import { generateAdvisorBrief } from './server/advisorService.ts';
+import {
+  extractBearerToken,
+  getAuthStatus,
+  handleConfirmResetPassword,
+  handleForgotPassword,
+  handleLoginPassword,
+  handleRegisterRecoveryEmail,
+  handleSetupPassword,
+  handleValidateResetToken,
+  rateLimitAdvisor,
+  requireSession,
+  revokeSessionToken,
+  verifySessionToken,
+} from './server/authService.ts';
 import type { CurrencyCode, RiskProfile } from './src/types.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -18,15 +32,96 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
 
+const CRAWLER_UA_REGEX =
+  /\b(googlebot|adsbot-google|mediapartners-google|google-inspectiontool|bingbot|msnbot|slurp|duckduckbot|baiduspider|yandexbot|yandeximages|sogou|exabot|facebot|facebookexternalhit|ia_archiver|applebot|bytespider|gptbot|chatgpt-user|oai-searchbot|ccbot|perplexitybot|claudebot|anthropic-ai|amazonbot|petalbot|semrushbot|ahrefsbot|mj12bot|dotbot|rogerbot|bingpreview|twitterbot|linkedinbot|pinterestbot)\b/i;
+
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+
+  // Global security & search-engine blocking headers
+  app.use((_req, res, next) => {
+    res.setHeader(
+      'X-Robots-Tag',
+      'noindex, nofollow, noarchive, nosnippet, noimageindex'
+    );
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader(
+      'Permissions-Policy',
+      'camera=(), microphone=(), geolocation=(), browsing-topics=()'
+    );
+    res.setHeader('X-DNS-Prefetch-Control', 'off');
+    res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    next();
+  });
+
+  // Explicit robots.txt banning all search engines & crawlers
+  app.get('/robots.txt', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.type('text/plain; charset=utf-8').send('User-agent: *\nDisallow: /\n');
+  });
+
+  // Block known search engine crawlers & scrapers across all routes
+  app.use((req, res, next) => {
+    const ua = req.get('user-agent') ?? '';
+    if (CRAWLER_UA_REGEX.test(ua)) {
+      return res
+        .status(403)
+        .set('Cache-Control', 'no-store')
+        .type('text/plain; charset=utf-8')
+        .send('Access denied.');
+    }
+    return next();
+  });
+
+  // Prevent caching of sensitive API responses
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
+    next();
+  });
+
   app.use(express.json({ limit: '100kb' }));
 
   // =========================================================================
-  // Market Data & Buy-Radar API Routes
+  // Authentication Routes (Password Setup, Login, Logout, Reset, Check)
+  // =========================================================================
+  app.get('/api/auth/status', (_req, res) => {
+    res.json(getAuthStatus());
+  });
+
+  app.get('/api/auth/me', (req, res) => {
+    const token = extractBearerToken(req);
+    const session = token ? verifySessionToken(token) : null;
+    if (!session) {
+      return res.status(401).json({ authenticated: false });
+    }
+    return res.json({ authenticated: true, exp: session.exp });
+  });
+
+  app.post('/api/auth/setup', handleSetupPassword);
+  app.post('/api/auth/login', handleLoginPassword);
+  app.post('/api/auth/forgot-password', handleForgotPassword);
+  app.get('/api/auth/reset/validate', handleValidateResetToken);
+  app.post('/api/auth/reset/confirm', handleConfirmResetPassword);
+  app.post('/api/auth/recovery-email', requireSession, handleRegisterRecoveryEmail);
+
+  app.post('/api/auth/logout', (req, res) => {
+    const token = extractBearerToken(req);
+    if (token) {
+      revokeSessionToken(token);
+    }
+    res.json({ ok: true });
+  });
+
+  // =========================================================================
+  // Market Data & Buy-Radar API Routes (Protected)
   // =========================================================================
 
-  app.get('/api/market/presets', (_req, res) => {
+  app.get('/api/market/presets', requireSession, (_req, res) => {
     res.json({
       presets: PRESET_ASSETS.map((p) => ({
         symbol: p.symbol,
@@ -38,7 +133,7 @@ async function startServer() {
     });
   });
 
-  app.get('/api/market/quotes', async (req, res) => {
+  app.get('/api/market/quotes', requireSession, async (req, res) => {
     try {
       const rawSymbols = typeof req.query.symbols === 'string' ? req.query.symbols : '';
       const force = req.query.force === 'true';
@@ -61,7 +156,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/market/opportunities', async (req, res) => {
+  app.get('/api/market/opportunities', requireSession, async (req, res) => {
     try {
       const heldRaw = typeof req.query.held === 'string' ? req.query.held : '';
       const force = req.query.force === 'true';
@@ -81,7 +176,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/market/search', async (req, res) => {
+  app.get('/api/market/search', requireSession, async (req, res) => {
     try {
       const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
       if (q.length < 1 || q.length > 40) {
@@ -95,7 +190,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/advisor/analyze', async (req, res) => {
+  app.post('/api/advisor/analyze', requireSession, rateLimitAdvisor, async (req, res) => {
     try {
       const body = req.body as {
         currency?: unknown;
@@ -166,9 +261,13 @@ async function startServer() {
       return res.json(report);
     } catch (err) {
       console.error('Advisor brief error:', err);
-      const message =
-        err instanceof Error ? err.message : 'Unable to generate AI market brief right now.';
-      return res.status(500).json({ error: message });
+      const isMissingKey =
+        err instanceof Error && err.message.includes('GEMINI_API_KEY');
+      return res.status(500).json({
+        error: isMissingKey
+          ? 'Gemini API key is not configured on the server.'
+          : 'Unable to generate AI market brief right now.',
+      });
     }
   });
 
@@ -184,14 +283,14 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
-    app.use(express.static(distPath));
+    app.use(express.static(distPath, { dotfiles: 'ignore' }));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`ArthaLedger server listening on http://0.0.0.0:${PORT}`);
+    console.log(`Nidhi Kanakku server listening on http://0.0.0.0:${PORT}`);
   });
 }
 

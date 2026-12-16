@@ -1,11 +1,48 @@
-import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
+import { initializeApp, type FirebaseApp } from 'firebase/app';
+import { getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth';
+import { doc, getDocFromServer, getFirestore, type Firestore } from 'firebase/firestore';
+import fileConfig from '../firebase-applet-config.json';
 
-const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-export const auth = getAuth(app);
+const firebaseConfig = {
+  apiKey: (import.meta.env.VITE_FIREBASE_API_KEY ?? fileConfig.apiKey ?? '').trim(),
+  authDomain: (import.meta.env.VITE_FIREBASE_AUTH_DOMAIN ?? fileConfig.authDomain ?? '').trim(),
+  projectId: (import.meta.env.VITE_FIREBASE_PROJECT_ID ?? fileConfig.projectId ?? '').trim(),
+  storageBucket: (import.meta.env.VITE_FIREBASE_STORAGE_BUCKET ?? fileConfig.storageBucket ?? '').trim(),
+  messagingSenderId: (
+    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID ??
+    fileConfig.messagingSenderId ??
+    ''
+  ).trim(),
+  appId: (import.meta.env.VITE_FIREBASE_APP_ID ?? fileConfig.appId ?? '').trim(),
+  measurementId: (
+    import.meta.env.VITE_FIREBASE_MEASUREMENT_ID ??
+    fileConfig.measurementId ??
+    ''
+  ).trim(),
+};
+
+const firestoreDatabaseId = (
+  import.meta.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID ??
+  fileConfig.firestoreDatabaseId ??
+  ''
+).trim();
+
+export const isFirebaseConfigured = Boolean(
+  firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId
+);
+
+let app: FirebaseApp | null = null;
+let dbInstance: Firestore | null = null;
+let authInstance: Auth | null = null;
+
+if (isFirebaseConfigured) {
+  app = initializeApp(firebaseConfig);
+  dbInstance = firestoreDatabaseId ? getFirestore(app, firestoreDatabaseId) : getFirestore(app);
+  authInstance = getAuth(app);
+}
+
+export const db = dbInstance as Firestore;
+export const auth = authInstance as Auth;
 export const googleProvider = new GoogleAuthProvider();
 
 export enum OperationType {
@@ -39,16 +76,17 @@ export function handleFirestoreError(
   operationType: OperationType,
   path: string | null
 ): never {
+  const currentUser = authInstance?.currentUser ?? null;
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth.currentUser?.uid ?? null,
-      email: auth.currentUser?.email ?? null,
-      emailVerified: auth.currentUser?.emailVerified ?? null,
-      isAnonymous: auth.currentUser?.isAnonymous ?? null,
-      tenantId: auth.currentUser?.tenantId ?? null,
+      userId: currentUser?.uid ?? null,
+      email: currentUser?.email ?? null,
+      emailVerified: currentUser?.emailVerified ?? null,
+      isAnonymous: currentUser?.isAnonymous ?? null,
+      tenantId: currentUser?.tenantId ?? null,
       providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
+        currentUser?.providerData?.map((provider) => ({
           providerId: provider.providerId,
           email: provider.email,
         })) ?? [],
@@ -61,8 +99,9 @@ export function handleFirestoreError(
 }
 
 async function testConnection() {
+  if (!isFirebaseConfigured || !dbInstance) return;
   try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
+    await getDocFromServer(doc(dbInstance, 'test', 'connection'));
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
       console.error('Please check your Firebase configuration.');

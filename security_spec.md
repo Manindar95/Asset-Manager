@@ -1,4 +1,4 @@
-# ArthaLedger Firestore Security Specification
+# Nidhi Kanakku Firestore Security Specification
 
 ## 1. Data Invariants
 1. **Strict Ownership Isolation**: Every `users/{userId}` document and every child document in `holdings` and `watchlist` can only be read, listed, created, updated, or deleted by the verified authenticated user whose `request.auth.uid == userId` and `resource.data.ownerId == request.auth.uid`.

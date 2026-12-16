@@ -1,5 +1,5 @@
 /**
- * Phase 0 Security Specification Test Suite for ArthaLedger Firestore Rules.
+ * Phase 0 Security Specification Test Suite for Nidhi Kanakku Firestore Rules.
  * Verifies all 12 "Dirty Dozen" adversarial payloads and expected valid flows
  * against the Eight Pillars of Hardened Rules.
  */

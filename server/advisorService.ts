@@ -43,6 +43,15 @@ export interface PortfolioSnapshotInput {
   }>;
 }
 
+function sanitizePromptField(value: string, maxLen: number): string {
+  return value
+    .replace(/[\r\n\t\u0000-\u001f\u007f]/g, ' ')
+    .replace(/[`{}<>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+}
+
 export async function generateAdvisorBrief(
   portfolio: PortfolioSnapshotInput,
   topOpportunities: BuyOpportunity[]
@@ -56,13 +65,16 @@ export async function generateAdvisorBrief(
         portfolio.currency === 'INR'
           ? `₹${opp.quote.priceInr.toFixed(2)}`
           : `$${opp.quote.priceUsd.toFixed(2)}`;
-      return `- ${opp.quote.name} (${opp.quote.symbol}, ${opp.quote.category}): Live Price ${priceStr}, Signal=${opp.signal}, Score=${opp.opportunityScore}/100, DrawdownFrom52WHigh=${opp.quote.drawdownFrom52wHighPct}%, RSI14=${opp.quote.rsi14}, 30dReturn=${opp.quote.return30dPct}%, ReversionUpside=${opp.reversionUpsidePct}%, Held=${opp.currentlyHeld}`;
+      return `- ${sanitizePromptField(opp.quote.name, 60)} (${sanitizePromptField(opp.quote.symbol, 24)}, ${opp.quote.category}): Live Price ${priceStr}, Signal=${opp.signal}, Score=${opp.opportunityScore}/100, DrawdownFrom52WHigh=${opp.quote.drawdownFrom52wHighPct}%, RSI14=${opp.quote.rsi14}, 30dReturn=${opp.quote.return30dPct}%, ReversionUpside=${opp.reversionUpsidePct}%, Held=${opp.currentlyHeld}`;
     })
     .join('\n');
 
   const allocationStr = Object.entries(portfolio.categoryAllocation)
-    .map(([k, v]) => `${k}: ${v.toFixed(1)}%`)
+    .slice(0, 12)
+    .map(([k, v]) => `${sanitizePromptField(k, 24)}: ${Number(v).toFixed(1)}%`)
     .join(', ');
+
+  const safeTotalValue = sanitizePromptField(portfolio.totalValueFormatted, 32) || '0';
 
   const prompt = `You are a quantitative multi-asset portfolio analyst covering Indian equities (NSE), precious metals (24K Gold & Silver), cryptocurrencies (Bitcoin/Ethereum), and global stocks.
 
@@ -71,7 +83,7 @@ Use live web search to verify current macro conditions, Indian market sentiment,
 USER PORTFOLIO CONTEXT:
 - Preferred Currency: ${portfolio.currency}
 - Risk Profile: ${portfolio.riskProfile}
-- Portfolio Total Value: ${portfolio.totalValueFormatted}
+- Portfolio Total Value: ${safeTotalValue}
 - Total P&L: ${portfolio.totalPnlPct.toFixed(2)}%
 - Current Asset Allocation: ${allocationStr || 'Empty portfolio (starting fresh)'}
 
@@ -137,28 +149,32 @@ Provide exactly 3 or 4 high-conviction recommendations ordered by attractiveness
       !seenUris.has(uri)
     ) {
       seenUris.add(uri);
-      sources.push({ title: title || uri, uri });
+      sources.push({ title: (title || uri).slice(0, 120), uri });
     }
   }
 
   return {
     summary:
-      parsed.summary ||
-      'Live market scan complete across precious metals, Indian equities, and digital assets.',
+      typeof parsed.summary === 'string' && parsed.summary.trim()
+        ? parsed.summary.trim().slice(0, 1000)
+        : 'Live market scan complete across precious metals, Indian equities, and digital assets.',
     portfolioHealthNote:
-      parsed.portfolioHealthNote ||
-      'Consider maintaining balanced exposure across Indian equities, gold, and high-liquidity growth assets.',
-    recommendations: (parsed.recommendations ?? []).slice(0, 4).map((r) => ({
-      symbol: String(r.symbol ?? ''),
-      name: String(r.name ?? ''),
-      action:
-        r.action === 'Strong Buy' || r.action === 'Accumulate' || r.action === 'Watch'
-          ? r.action
-          : 'Accumulate',
-      entryThesis: String(r.entryThesis ?? ''),
-      catalyst: String(r.catalyst ?? ''),
-      riskNote: String(r.riskNote ?? ''),
-    })),
+      typeof parsed.portfolioHealthNote === 'string' && parsed.portfolioHealthNote.trim()
+        ? parsed.portfolioHealthNote.trim().slice(0, 600)
+        : 'Consider maintaining balanced exposure across Indian equities, gold, and high-liquidity growth assets.',
+    recommendations: (Array.isArray(parsed.recommendations) ? parsed.recommendations : [])
+      .slice(0, 4)
+      .map((r) => ({
+        symbol: String(r?.symbol ?? '').slice(0, 32),
+        name: String(r?.name ?? '').slice(0, 100),
+        action:
+          r?.action === 'Strong Buy' || r?.action === 'Accumulate' || r?.action === 'Watch'
+            ? r.action
+            : 'Accumulate',
+        entryThesis: String(r?.entryThesis ?? '').slice(0, 500),
+        catalyst: String(r?.catalyst ?? '').slice(0, 400),
+        riskNote: String(r?.riskNote ?? '').slice(0, 300),
+      })),
     sources: sources.slice(0, 6),
     generatedAt: new Date().toISOString(),
   };
